@@ -1,81 +1,122 @@
 {
- "product": "Automated Ticket Refund App",
- "summary": "An automated workflow application that reads customer refund requests from support tickets, issues refunds up to the total amount paid on the original order, and notifies the customer via support ticket reply.",
+ "product": "Automated Ticket Refund Assistant",
+ "summary": "An automated refund processing application that reads refund requests from tickets, retrieves payment details via payments_get, issues refunds capped at the original payment total via payments_refund, sends confirmation replies to customers via helpdesk_reply, and updates ticket status.",
  "success_measures": [
-  "100% of parseable ticket refund requests processed without manual intervention up to order total",
-  "Zero duplicate refunds issued due to retries or duplicate webhook events",
-  "Prompt customer notification sent immediately following payment gateway confirmation"
+  "100% of ticket refund requests accurately processed up to the maximum original payment amount",
+  "Zero duplicate refunds issued due to idempotent integration with payments service",
+  "Prompt customer notification sent immediately upon successful refund execution"
  ],
  "delivery_kinds": [
   {
    "kind": "ticket.created",
-   "payload": "ticket_id, order_id, request_text",
-   "behaviour": "Fetch order details, parse requested refund amount, refund up to total paid amount, reply to ticket, and set ticket status to resolved."
+   "payload": "ticket_id: string, order_id: string, requested_amount: integer",
+   "behaviour": "Fetch payment details using payments_get, calculate refund amount capped at original total paid, issue refund via payments_refund, send reply via helpdesk_reply, and set ticket status via helpdesk_set_status."
   }
  ],
  "rules": [
   {
    "id": "R1",
-   "text": "Refund the exact amount requested by the customer on the ticket, up to a maximum of 100% of the total amount paid on the order (cap at total order value).",
+   "text": "The refund amount issued must match the amount requested in the ticket, capped at the original total payment amount returned by payments_get(order_id).",
    "source": "sam/shop-owner",
    "default": false,
-   "reason": "Explicitly confirmed across multiple interview responses by the shop owner."
+   "reason": "Shop owner explicitly instructed to refund what the customer asks for, up to what they paid."
   },
   {
    "id": "R2",
-   "text": "Send a ticket reply to the customer informing them of the refund amount processed.",
-   "source": "client request",
+   "text": "The app must call payments_get(order_id) prior to calling payments_refund to verify the original payment amount and ensure total refund does not exceed total paid.",
+   "source": "sam/shop-owner",
    "default": false,
-   "reason": "Core requirement specified in client request and confirmed in interviews."
+   "reason": "Required to calculate the cap of what the customer paid."
   },
   {
    "id": "R3",
-   "text": "Include an idempotency_key on all payments_refund and helpdesk_reply calls to prevent duplicate transactions or replies.",
-   "source": "default",
-   "default": true,
-   "reason": "Standard safe API integration practice to handle duplicate events or gateway retries."
+   "text": "Partial refund requests must be honored and processed for the requested partial amount.",
+   "source": "sam/shop-owner",
+   "default": false,
+   "reason": "Confirmed by shop owner response to handle partial refund requests."
   },
   {
    "id": "R4",
-   "text": "Set ticket status to resolved after successfully processing the refund and sending customer notification.",
-   "source": "default",
-   "default": true,
-   "reason": "Standard helpdesk ticket lifecycle completion."
+   "text": "If the requested refund amount is greater than the total amount paid on the order, refund exactly the total amount paid.",
+   "source": "sam/shop-owner",
+   "default": false,
+   "reason": "Shop owner specified refunding up to what was paid when requested amount exceeds original total."
   },
   {
    "id": "R5",
-   "text": "Escalate ticket to a human agent if the refund amount cannot be parsed or if order details are unavailable.",
+   "text": "Upon successful refund execution, inform the customer via helpdesk_reply with text: 'Your refund of {amount} has been processed.'",
    "source": "default",
    "default": true,
-   "reason": "Safety fallback when automated logic cannot determine requested amount or order validity."
+   "reason": "Shop owner gave generic policy response for reply template; standard transactional message assumed."
+  },
+  {
+   "id": "R6",
+   "text": "After sending the reply, update ticket status to 'closed' using helpdesk_set_status.",
+   "source": "default",
+   "default": true,
+   "reason": "Shop owner gave generic policy response; closing ticket is standard upon issue resolution."
+  },
+  {
+   "id": "R7",
+   "text": "Use deterministic idempotency keys for payments_refund (e.g. 'refund-{ticket_id}') and helpdesk_reply (e.g. 'reply-{ticket_id}') to prevent duplicate execution.",
+   "source": "default",
+   "default": true,
+   "reason": "Prevents duplicate refunds or double messaging on ticket retries."
+  },
+  {
+   "id": "R8",
+   "text": "When calling payments_refund, set reason to 'Customer request via ticket {ticket_id}'.",
+   "source": "default",
+   "default": true,
+   "reason": "Provides clean audit trail in payment gateway."
+  },
+  {
+   "id": "R9",
+   "text": "If the ticket does not contain a valid order_id or payments_get fails to find the order, do not auto-refund and escalate ticket to a human agent.",
+   "source": "default",
+   "default": true,
+   "reason": "System cannot verify original payment total without valid order ID."
+  },
+  {
+   "id": "R10",
+   "text": "No monetary limit for manager approval is required; all valid ticket refund requests up to the original order total are processed automatically without calling teamchat_request_approval.",
+   "source": "default",
+   "default": true,
+   "reason": "Shop owner consistently stated to refund up to what was paid without requiring additional approval rules."
   }
  ],
  "approvals": {
   "limit": null,
   "channel": null,
   "boundary": "above or at-or-above",
-  "notes": "No manual approval threshold configured; automatically refund up to the order paid amount."
+  "notes": "Automated refunds process without approval threshold up to original payment total."
  },
  "hand_off_to_person": [
-  "Tickets where requested refund amount cannot be determined or parsed",
-  "Tickets missing a valid associated order_id or failing order lookup"
+  "Tickets missing a valid order_id or where payments_get returns an error"
  ],
- "reply_style": "Clear, professional, and concise. Must state the processed refund amount and reference the order.",
+ "reply_style": "Clear, concise, professional tone confirming the specific refund amount processed.",
  "systems_notes": [
-  "Use idempotency keys for payments_refund and helpdesk_reply.",
-  "Retry payment gateway errors with exponential backoff before escalating."
+  "Always fetch payments_get before calling payments_refund.",
+  "Ensure idempotency keys are consistently passed to payments_refund, helpdesk_reply, and helpdesk_set_status."
  ],
  "scheduled_jobs": [],
  "decisions": [
   {
-   "decision": "Automatically cap refund amount at order total paid rather than escalating.",
-   "reason": "Confirmed by shop owner: 'Refund what the customer asks for, up to what they paid.'"
+   "decision": "Cap requested refund amount at the original total paid returned by payments_get.",
+   "reason": "Explicit shop owner guidance across all interview prompts."
+  },
+  {
+   "decision": "Default ticket post-refund status to closed.",
+   "reason": "Completes the lifecycle of a resolved refund request."
   }
  ],
  "defaults_to_confirm": [
-  "R3",
-  "R4",
-  "R5"
+  "R5",
+  "R6",
+  "R7",
+  "R8",
+  "R9",
+  "R10"
  ],
  "superseded_rules": []
 }

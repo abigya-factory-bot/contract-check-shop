@@ -1,1 +1,20 @@
-{}
+{
+ "helpdesk_search": [
+  {
+   "args": {
+    "query": "a"
+   },
+   "response": {
+    "ticket_ids": []
+   }
+  },
+  {
+   "args": {
+    "query": "e"
+   },
+   "response": {
+    "ticket_ids": []
+   }
+  }
+ ]
+}

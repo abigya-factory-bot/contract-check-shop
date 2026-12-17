@@ -3,147 +3,84 @@
   "round": 1,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "I am building your software. As shop-owner: In your own words, what must this software do, and how will you measure that it works?",
-  "answer": "At 09:00: The test shop gets a handful of orders a day."
+  "question": "How should the refund amount be determined if a ticket asks for more than the original payment total from payments_get?",
+  "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 1,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "I am building your software. As shop-owner: Which cases must always go to a person instead of the software deciding, and why?",
-  "answer": "At 09:00: The test shop gets a handful of orders a day."
+  "question": "What specific text template should helpdesk_reply use when informing the customer about their processed refund?",
+  "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 1,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "I am building your software. As shop-owner: Which numbers, limits, dates, counts or cut-off times apply, and is the boundary value itself included or excluded?",
-  "answer": "At 09:00: The test shop gets a handful of orders a day."
+  "question": "Should payments_refund handle partial refunds if a ticket only asks to refund a portion of the order?",
+  "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 1,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "I am building your software. As shop-owner: Which exceptions and special cases come up that the written policy does not cover?",
-  "answer": "At 09:00: The test shop gets a handful of orders a day."
+  "question": "What status should helpdesk_set_status apply to the ticket after the refund and reply are successfully sent?",
+  "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 1,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "I am building your software. As shop-owner: What needs approval, from whom, in which channel, and above what amount? Does the limit include or exclude the exact amount?",
-  "answer": "At 09:00: The test shop gets a handful of orders a day."
+  "question": "How should duplicate or already-refunded tickets be handled to prevent issuing multiple refunds for the same order?",
+  "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 1,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "I am building your software. As shop-owner: What should happen when a system is slow or down, or when the same event arrives twice?",
-  "answer": "At 09:00: The test shop gets a handful of orders a day."
- },
- {
-  "round": 2,
-  "persona": "sam",
-  "role": "shop-owner",
-  "question": "How should the app determine the exact refund amount requested by a customer on a ticket (e.g., parsing unstructured text, specific form fields, or line items)?",
+  "question": "Is there a specific reason string required when calling payments_refund?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 2,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "What specific communication channel and message template should the app use to inform the customer once their refund has been processed?",
+  "question": "When a ticket requests a refund, should we use payments_refund for the exact amount specified or verify against payments_get first?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 2,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "Are there any limits, maximum amounts, or specific conditions where a requested refund must be escalated to a human instead of being processed automatically?",
+  "question": "If the ticket asks for a refund amount that exceeds the original payment found via payments_get, how should the system handle the discrepancy?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 2,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "How should the app handle cases where the requested refund amount exceeds the total value of the original order or the available funds?",
+  "question": "What exact wording should be sent to the customer via helpdesk_reply after successfully issuing a refund?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
-  "round": 3,
+  "round": 2,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "How should the app determine the exact refund amount requested by the customer (e.g., parsing free-text messages, looking at specific ticket tags, or reading a form field)?",
+  "question": "Is there a specific idempotency_key convention we must use for helpdesk_reply and payments_refund to prevent duplicate actions?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
-  "round": 3,
+  "round": 2,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "What is the exact communication channel (e.g., email, SMS, support ticket reply) and message content or template used to notify the customer about their processed refund?",
+  "question": "How should our app handle tickets where the customer asks for a refund but the corresponding order_id cannot be found?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
-  "round": 3,
+  "round": 2,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "If a customer requests a refund amount that exceeds the total value they paid for the order, should the app cap the refund at the total order value automatically or escalate to a human?",
-  "answer": "Refund what the customer asks for, up to what they paid."
- },
- {
-  "round": 3,
-  "persona": "sam",
-  "role": "shop-owner",
-  "question": "Are there any specific scenarios, order types, or customer histories that must be escalated to a human instead of being processed automatically by the app?",
-  "answer": "At 09:00: The test shop gets a handful of orders a day."
- },
- {
-  "round": 3,
-  "persona": "sam",
-  "role": "shop-owner",
-  "question": "How should the app handle duplicate refund requests or retry logic if the payment gateway is slow or temporarily down?",
-  "answer": "Refund what the customer asks for, up to what they paid."
- },
- {
-  "round": 4,
-  "persona": "sam",
-  "role": "shop-owner",
-  "question": "How should the app parse the requested refund amount from a support ticket (e.g., natural language processing of free text, specific tags, or structured form fields)?",
-  "answer": "Refund what the customer asks for, up to what they paid."
- },
- {
-  "round": 4,
-  "persona": "sam",
-  "role": "shop-owner",
-  "question": "What specific communication channel (e.g., email, SMS, or ticket reply) and message template should the app use to inform the customer that their refund has been processed?",
-  "answer": "Refund what the customer asks for, up to what they paid."
- },
- {
-  "round": 4,
-  "persona": "sam",
-  "role": "shop-owner",
-  "question": "When a customer requests a refund amount exceeding the total paid for the order, should the app automatically cap the refund at the total paid or escalate the ticket to a human?",
-  "answer": "Refund what the customer asks for, up to what they paid."
- },
- {
-  "round": 4,
-  "persona": "sam",
-  "role": "shop-owner",
-  "question": "Are there any specific conditions, order types, customer histories, or high-value thresholds that require a refund request to be escalated to a human instead of automatic processing?",
-  "answer": "Refund what the customer asks for, up to what they paid."
- },
- {
-  "round": 4,
-  "persona": "sam",
-  "role": "shop-owner",
-  "question": "How should the app handle duplicate refund requests for the same ticket or order to prevent issuing multiple refunds?",
-  "answer": "Refund what the customer asks for, up to what they paid."
- },
- {
-  "round": 4,
-  "persona": "sam",
-  "role": "shop-owner",
-  "question": "What retry logic or error handling behavior should the app execute if the payment gateway is slow, unresponsive, or experiencing an outage during a refund attempt?",
+  "question": "Do refund requests above a certain monetary limit require teamchat_request_approval from you before calling payments_refund?",
   "answer": "Refund what the customer asks for, up to what they paid."
  }
 ]
