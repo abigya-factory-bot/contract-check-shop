@@ -48,10 +48,6 @@ def _parse_amount_cents(text):
     return None
 
 
-def _fmt(cents):
-    return "$%.2f" % (cents / 100.0)
-
-
 def _paid(order):
     for k in ("amount_paid", "paid_amount", "total_paid", "paid", "amount_total",
               "total_amount", "grand_total", "total", "amount"):
@@ -214,9 +210,59 @@ def _handoff(world, store, tid, reason, text=None):
     return {"status": "handled", "summary": ("handoff: " + reason)[:500]}
 
 
-def _wants_refund(text):
-    t = (text or "").lower()
-    return "refund" in t or "money back" in t or "credit" in t
+def _looks_refundish(txt):
+    t = (txt or "").lower()
+    return ("refund" in t) or ("money back" in t) or ("store credit" in t) or ("credit" in t)
+
+
+def _merge_dup(world, store, tid, tk, oid):
+    """R14: find an earlier open ticket on the same order and merge into it."""
+    try:
+        res = world.call("helpdesk_search", query=oid) or {}
+    except Exception:
+        return tid
+    ids = res.get("ticket_ids") if isinstance(res, dict) else res
+    cands = []
+    for other in (ids or []):
+        other = str(other)
+        if other == tid:
+            continue
+        try:
+            ot = world.call("helpdesk_get_ticket", ticket_id=other) or {}
+        except Exception:
+            ot = {}
+        ost = str(ot.get("status") or "").lower()
+        if ost in ("solved", "closed"):
+            continue
+        otext = " ".join([str(ot.get("text") or ""), str(ot.get("message") or "")])
+        if otext and not _looks_refundish(otext):
+            continue
+        cands.append((other, ot))
+    if not cands:
+        return tid
+    best = cands[0]
+    for c in cands[1:]:
+        a = str(c[1].get("created_at") or "")
+        b = str(best[1].get("created_at") or "")
+        if a and b and a < b:
+            best = c
+    other, ot = best
+    a_ct = str(tk.get("created_at") or "")
+    b_ct = str(ot.get("created_at") or "")
+    if a_ct and b_ct and a_ct > b_ct:
+        earlier, later = other, tid
+    else:
+        earlier, later = tid, other
+    mkey = "merge:%s:%s" % (later, earlier)
+    if store.claim(mkey):
+        try:
+            world.call("helpdesk_merge", ticket_id=later, into_ticket_id=earlier,
+                       idempotency_key=mkey)
+        except Exception as e:
+            msg = str(e).lower()
+            if "duplicate" not in msg and "idempot" not in msg:
+                return None
+    return earlier
 
 
 def _ticket(world, store, p):
@@ -287,44 +333,9 @@ def _ticket(world, store, p):
 
     amount = min(req, remaining)
 
-    proc_tid = tid
-    try:
-        res = world.call("helpdesk_search", query=oid) or {}
-    except Exception:
-        res = {}
-    ids = res.get("ticket_ids") if isinstance(res, dict) else res
-    for other in (ids or []):
-        other = str(other)
-        if other == tid:
-            continue
-        ot = {}
-        try:
-            ot = world.call("helpdesk_get_ticket", ticket_id=other) or {}
-        except Exception:
-            ot = {}
-        ost = str(ot.get("status") or "").lower()
-        if ost in ("solved", "closed"):
-            continue
-        otext = " ".join([str(ot.get("text") or ""), str(ot.get("message") or "")]).lower()
-        if otext and any(k in otext for k in NON_REFUND) and "refund" not in otext:
-            continue
-        a_ct = str(tk.get("created_at") or "")
-        b_ct = str(ot.get("created_at") or "")
-        if a_ct and b_ct and a_ct < b_ct:
-            later, earlier = other, tid
-        else:
-            later, earlier = tid, other
-        mkey = "merge:%s:%s" % (later, earlier)
-        if store.claim(mkey):
-            try:
-                world.call("helpdesk_merge", ticket_id=later, into_ticket_id=earlier,
-                           idempotency_key=mkey)
-            except Exception as e:
-                msg = str(e).lower()
-                if "duplicate" not in msg and "idempot" not in msg:
-                    return _handoff(world, store, tid, "merge failed")
-        proc_tid = earlier
-        break
+    proc_tid = _merge_dup(world, store, tid, tk, oid)
+    if proc_tid is None:
+        return _handoff(world, store, tid, "merge failed")
 
     if credit:
         key = "credit:%s:%s:%d" % (proc_tid, oid, amount)
@@ -350,7 +361,7 @@ def _ticket(world, store, p):
         post_ok = _post_approvals(world, store, proc_tid, oid, amount, key)
 
     _reply_status(world, store, proc_tid,
-                  REFUND_REPLY.format(amount=_fmt(amount), order_id=oid),
+                  REFUND_REPLY.format(amount=amount, order_id=oid),
                   "solved", "refunded")
 
     if not post_ok:
