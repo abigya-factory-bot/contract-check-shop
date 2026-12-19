@@ -154,6 +154,31 @@ def _call_once(world, tool, oid, amount, key, reason):
     return False
 
 
+def _post_approvals(world, store, tid, oid, amount, refund_key):
+    pkey = "refund-post:%s:%s:%d" % (tid, oid, amount)
+    if not store.claim("fx:" + pkey):
+        return True
+    text = ("Refund issued: ticket_id=%s order_id=%s amount=%d idempotency_key=%s"
+            % (tid, oid, amount, refund_key))
+    for attempt in (0, 1):
+        try:
+            res = world.call("teamchat_post", channel="approvals", text=text,
+                             idempotency_key=pkey)
+        except Exception as e:
+            msg = str(e).lower()
+            if "duplicate" in msg or "idempot" in msg:
+                return True
+            if attempt == 1:
+                return False
+            continue
+        c = _classify(res)
+        if c in ("ok", "duplicate"):
+            return True
+        if attempt == 1:
+            return False
+    return False
+
+
 def _reply_status(world, store, tid, text, status, tag):
     rk = "reply:%s:%s" % (tid, tag)
     if store.claim(rk):
@@ -320,9 +345,17 @@ def _ticket(world, store, p):
                         "We couldn’t complete your refund just now, so it’s being reviewed by a teammate (R19). "
                         "Your ticket is pending and we’ll follow up shortly.")
 
+    post_ok = True
+    if not credit:
+        post_ok = _post_approvals(world, store, proc_tid, oid, amount, key)
+
     _reply_status(world, store, proc_tid,
                   REFUND_REPLY.format(amount=_fmt(amount), order_id=oid),
                   "solved", "refunded")
+
+    if not post_ok:
+        _ask(world, store, proc_tid, "approvals post failed")
+
     store.set("done:" + tid, True)
     store.set("done:" + proc_tid, True)
     return {"status": "handled", "summary": "refunded %d on %s" % (amount, oid)}
