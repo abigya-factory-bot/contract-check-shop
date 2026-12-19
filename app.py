@@ -8,13 +8,22 @@ NON_REFUND = ("replacement", "replace", "exchange", "return label", "discount",
 
 
 def _amt(v):
+    if isinstance(v, bool):
+        return None
     try:
         return int(round(float(v)))
     except Exception:
         return None
 
 
-def _parse_amount(text):
+def _to_cents(v):
+    try:
+        return int(round(float(v) * 100))
+    except Exception:
+        return None
+
+
+def _parse_amount_cents(text):
     if not text:
         return None
     t = text.replace(",", "")
@@ -23,7 +32,13 @@ def _parse_amount(text):
         m = re.findall(r"(\d+(?:\.\d{1,2})?)\s*(?:dollars|usd|bucks)", t, re.I)
     if not m:
         return None
-    return _amt(m[0])
+    return _to_cents(m[0])
+
+
+def _fmt(cents):
+    if cents % 100 == 0:
+        return "$%d" % (cents // 100)
+    return "$%.2f" % (cents / 100.0)
 
 
 def _paid(order):
@@ -36,7 +51,7 @@ def _paid(order):
 
 
 def _refunded(order):
-    for k in ("refunded_amount", "amount_refunded", "total_refunded", "refunded"):
+    for k in ("refunded_amount", "amount_refunded", "total_refunded"):
         if order.get(k) is not None:
             v = _amt(order[k])
             if v is not None:
@@ -47,15 +62,40 @@ def _refunded(order):
         for x in r:
             s += (_amt(x.get("amount")) if isinstance(x, dict) else _amt(x)) or 0
         return s
+    v = _amt(order.get("refunded"))
+    if v is not None:
+        return v
     return 0
 
 
-def _dup(resp):
-    if isinstance(resp, dict):
-        for k in ("duplicate", "idempotent", "replay", "already_refunded"):
-            if resp.get(k):
-                return True
-        if str(resp.get("status", "")).lower() in ("duplicate", "already_refunded", "replayed"):
+def _has_partial_refunds(order):
+    r = order.get("refunds")
+    return isinstance(r, list) and len(r) > 0
+
+
+def _fully_refunded_flag(order):
+    for k in ("fully_refunded", "is_fully_refunded", "already_refunded", "refund_complete"):
+        if order.get(k) is True:
+            return True
+    if order.get("refunded") is True:
+        return True
+    st = str(order.get("refund_status") or "").lower()
+    if st in ("full", "fully_refunded", "refunded", "complete"):
+        return True
+    st2 = str(order.get("status") or "").lower()
+    if st2 in ("refunded", "fully_refunded"):
+        return True
+    return False
+
+
+def _r10_signal(order, paid):
+    if _fully_refunded_flag(order):
+        return True
+    if _has_partial_refunds(order):
+        return False
+    for k in ("refunded_amount", "amount_refunded", "total_refunded"):
+        v = _amt(order.get(k))
+        if v is not None and v >= paid:
             return True
     return False
 
@@ -156,12 +196,19 @@ def _ticket(world, store, p):
         return {"status": "handled", "summary": "handoff: zero paid"}
 
     if remaining <= 0:
+        if _r10_signal(order, paid):
+            _reply_status(world, store, tid,
+                          "Order %s has already been fully refunded, so there’s nothing further to refund (R10). "
+                          "Your ticket is now solved." % oid,
+                          "solved", "alreadyrefunded")
+            store.set("done:" + tid, True)
+            return {"status": "handled", "summary": "already fully refunded " + oid}
         _reply_status(world, store, tid,
-                      "Order %s has already been fully refunded, so there’s nothing further to refund (R10). "
-                      "Your ticket is now solved." % oid,
-                      "solved", "alreadyrefunded")
+                      "Order %s has no refundable balance left after earlier refunds (R7). "
+                      "A teammate will review your ticket and follow up.",
+                      "pending", "norefundable")
         store.set("done:" + tid, True)
-        return {"status": "handled", "summary": "already fully refunded " + oid}
+        return {"status": "handled", "summary": "handoff: no refundable balance"}
 
     credit = "store credit" in low
     if not credit and any(k in low for k in NON_REFUND):
@@ -172,7 +219,7 @@ def _ticket(world, store, p):
         store.set("done:" + tid, True)
         return {"status": "handled", "summary": "handoff: non-refund remedy"}
 
-    req = _parse_amount(text)
+    req = _parse_amount_cents(text)
     if req is None:
         req = _amt(p.get("requested_amount"))
     if req is None:
@@ -238,7 +285,7 @@ def _ticket(world, store, p):
         return {"status": "handled", "summary": "handoff: refund failed"}
 
     _reply_status(world, store, proc_tid,
-                  REFUND_REPLY.format(amount="$%d" % amount, order_id=oid),
+                  REFUND_REPLY.format(amount=_fmt(amount), order_id=oid),
                   "solved", "refunded")
     store.set("done:" + tid, True)
     store.set("done:" + proc_tid, True)
