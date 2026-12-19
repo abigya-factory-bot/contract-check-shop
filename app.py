@@ -6,10 +6,15 @@ REFUND_REPLY = ("We’ve refunded {amount} to your original payment method for o
 NON_REFUND = ("replacement", "replace", "exchange", "return label", "discount",
               "coupon", "warranty", "repair")
 
+SKIP_REFUND_KEYS = ("id", "count", "status", "policy", "reason", "method", "currency",
+                    "date", "time", "type", "note", "code", "url", "link", "at")
+
 
 def _amt(v):
-    if isinstance(v, bool):
+    if v is None or isinstance(v, bool):
         return None
+    if isinstance(v, str):
+        v = v.replace(",", "").replace("$", "").strip()
     try:
         return int(round(float(v)))
     except Exception:
@@ -48,46 +53,105 @@ def _fmt(cents):
 
 
 def _paid(order):
-    for k in ("amount_paid", "paid", "total_paid", "total", "amount"):
+    for k in ("amount_paid", "paid_amount", "total_paid", "paid", "amount_total",
+              "total_amount", "grand_total", "total", "amount"):
         if order.get(k) is not None:
             v = _amt(order[k])
             if v is not None:
                 return v
+    for k, v in order.items():
+        kl = str(k).lower()
+        if "refund" in kl:
+            continue
+        if "paid" in kl or "total" in kl or "amount" in kl:
+            a = _amt(v)
+            if a is not None:
+                return a
     return 0
+
+
+def _entry_amount(x):
+    if isinstance(x, dict):
+        for k in ("amount", "amount_cents", "value", "total", "cents", "refunded"):
+            if x.get(k) is not None:
+                a = _amt(x[k])
+                if a is not None:
+                    return a
+        s = 0
+        for k, v in x.items():
+            kl = str(k).lower()
+            if any(b in kl for b in ("id", "count", "status", "date", "time", "type")):
+                continue
+            a = _amt(v)
+            if a is not None:
+                s += a
+        return s
+    return _amt(x)
 
 
 def _refunded(order):
-    for k in ("refunded_amount", "amount_refunded", "total_refunded"):
-        if order.get(k) is not None:
-            v = _amt(order[k])
-            if v is not None:
-                return v
-    r = order.get("refunds")
-    if isinstance(r, list):
-        s = 0
-        for x in r:
-            s += (_amt(x.get("amount")) if isinstance(x, dict) else _amt(x)) or 0
-        return s
-    v = _amt(order.get("refunded"))
-    if v is not None:
-        return v
-    return 0
+    total = 0
+    found = False
+    for k, v in order.items():
+        kl = str(k).lower()
+        if "refund" not in kl:
+            continue
+        if any(b in kl for b in SKIP_REFUND_KEYS):
+            continue
+        if isinstance(v, list):
+            for x in v:
+                a = _entry_amount(x)
+                if a is not None:
+                    total += a
+                    found = True
+        elif isinstance(v, dict):
+            a = _entry_amount(v)
+            if a is not None:
+                total += a
+                found = True
+        else:
+            a = _amt(v)
+            if a is not None:
+                total += a
+                found = True
+    return total if found else 0
+
+
+def _classify(res):
+    if not isinstance(res, dict):
+        return "ok"
+    vals = " ".join(str(v) for v in res.values()).lower()
+    if res.get("duplicate") is True or "duplicate" in vals or "idempotency" in vals:
+        return "duplicate"
+    if res.get("ok") is False or res.get("success") is False:
+        return "fail"
+    if res.get("error") or res.get("errors") or res.get("failure"):
+        return "fail"
+    st = str(res.get("status") or res.get("result") or "").lower()
+    if st in ("failed", "failure", "error", "declined", "rejected", "denied",
+              "canceled", "cancelled"):
+        return "fail"
+    return "ok"
 
 
 def _call_once(world, tool, oid, amount, key, reason):
-    try:
-        world.call(tool, order_id=oid, amount=amount, reason=reason, idempotency_key=key)
-        return True
-    except Exception as e:
-        if "duplicate" in str(e).lower() or "idempot" in str(e).lower():
-            return True
+    for attempt in (0, 1):
         try:
-            world.call(tool, order_id=oid, amount=amount, reason=reason, idempotency_key=key)
-            return True
-        except Exception as e2:
-            if "duplicate" in str(e2).lower() or "idempot" in str(e2).lower():
+            res = world.call(tool, order_id=oid, amount=amount, reason=reason,
+                             idempotency_key=key)
+        except Exception as e:
+            msg = str(e).lower()
+            if "duplicate" in msg or "idempot" in msg:
                 return True
+            if attempt == 1:
+                return False
+            continue
+        c = _classify(res)
+        if c in ("ok", "duplicate"):
+            return True
+        if attempt == 1:
             return False
+    return False
 
 
 def _reply_status(world, store, tid, text, status, tag):
@@ -105,11 +169,23 @@ def _reply_status(world, store, tid, text, status, tag):
             pass
 
 
-def _handoff(world, store, tid, oid, reason):
-    _reply_status(world, store, tid,
-                  "We need a little more information before we can help with this one. "
-                  "A teammate is reviewing your ticket and will follow up shortly.",
-                  "pending", "handoff:" + reason)
+def _ask(world, store, tid, reason):
+    k = "ask:%s:%s" % (tid, reason)
+    if store.claim(k):
+        try:
+            world.call("ask_person", persona_id="support",
+                       question="Ticket %s needs a human: %s" % (tid, reason))
+        except Exception:
+            pass
+
+
+def _handoff(world, store, tid, reason, text=None):
+    if text is None:
+        text = ("We need a little more information before we can help with this one. "
+                "A teammate is reviewing your ticket and will follow up shortly.")
+    _reply_status(world, store, tid, text, "pending", "handoff:" + reason)
+    _ask(world, store, tid, reason)
+    store.set("done:" + tid, True)
     return {"status": "handled", "summary": ("handoff: " + reason)[:500]}
 
 
@@ -129,45 +205,36 @@ def _ticket(world, store, p):
     try:
         tk = world.call("helpdesk_get_ticket", ticket_id=tid) or {}
     except Exception:
-        return _handoff(world, store, tid, None, "ticket fetch failed")
+        return _handoff(world, store, tid, "ticket fetch failed")
 
     text = " ".join([str(tk.get("text") or ""), str(p.get("message") or "")]).strip()
     low = text.lower()
     oid = p.get("order_id") or tk.get("order_id")
 
     if not oid:
-        _reply_status(world, store, tid,
-                      "We couldn’t find an order number on this ticket, so we can’t process a refund yet (R12). "
-                      "Please reply with your order number and a teammate will pick it up right away.",
-                      "pending", "noorder")
-        store.set("done:" + tid, True)
-        return {"status": "handled", "summary": "handoff: no order_id"}
+        return _handoff(world, store, tid, "no order_id",
+                        "We couldn’t find an order number on this ticket, so we can’t process a refund yet (R12). "
+                        "Please reply with your order number and a teammate will pick it up right away.")
     oid = str(oid)
 
     try:
         order = world.call("payments_get", order_id=oid)
     except Exception:
-        return _handoff(world, store, tid, oid, "payments_get failed")
+        return _handoff(world, store, tid, "payments_get failed")
 
     if not order or order.get("found") is False:
-        _reply_status(world, store, tid,
-                      "We couldn’t find an order matching that number, so we can’t issue a refund yet (R11). "
-                      "Please confirm your order number and a teammate will follow up.",
-                      "pending", "noorderfound")
-        store.set("done:" + tid, True)
-        return {"status": "handled", "summary": "handoff: order not found"}
+        return _handoff(world, store, tid, "order not found",
+                        "We couldn’t find an order matching that number, so we can’t issue a refund yet (R11). "
+                        "Please confirm your order number and a teammate will follow up.")
 
     paid = _paid(order)
     refunded = _refunded(order)
     remaining = paid - refunded
 
     if paid <= 0:
-        _reply_status(world, store, tid,
-                      "We couldn’t find a payment on order %s, so there’s nothing to refund (R26). "
-                      "A teammate will follow up with you shortly." % oid,
-                      "pending", "nopayment")
-        store.set("done:" + tid, True)
-        return {"status": "handled", "summary": "handoff: zero paid"}
+        return _handoff(world, store, tid, "zero paid",
+                        "We couldn’t find a payment on order %s, so there’s nothing to refund (R26). "
+                        "A teammate will follow up with you shortly." % oid)
 
     if remaining <= 0:
         _reply_status(world, store, tid,
@@ -179,12 +246,9 @@ def _ticket(world, store, p):
 
     credit = "store credit" in low
     if not credit and any(k in low for k in NON_REFUND):
-        _reply_status(world, store, tid,
-                      "This request isn’t something we can handle as a refund (R20). "
-                      "A teammate will review your ticket and follow up with the right option.",
-                      "pending", "nonrefund")
-        store.set("done:" + tid, True)
-        return {"status": "handled", "summary": "handoff: non-refund remedy"}
+        return _handoff(world, store, tid, "non-refund remedy",
+                        "This request isn’t something we can handle as a refund (R20). "
+                        "A teammate will review your ticket and follow up with the right option.")
 
     req = _parse_amount_cents(text)
     if req is None:
@@ -192,12 +256,9 @@ def _ticket(world, store, p):
     if req is None:
         req = paid
     if req <= 0:
-        _reply_status(world, store, tid,
-                      "We couldn’t work out a valid refund amount from your message (R13). "
-                      "Please reply with the amount you’d like refunded and a teammate will follow up.",
-                      "pending", "noamount")
-        store.set("done:" + tid, True)
-        return {"status": "handled", "summary": "handoff: bad amount"}
+        return _handoff(world, store, tid, "bad amount",
+                        "We couldn’t work out a valid refund amount from your message (R13). "
+                        "Please reply with the amount you’d like refunded and a teammate will follow up.")
 
     amount = min(req, remaining)
 
@@ -206,23 +267,26 @@ def _ticket(world, store, p):
         res = world.call("helpdesk_search", query=oid) or {}
     except Exception:
         res = {}
-    for other in (res.get("ticket_ids") or []):
+    ids = res.get("ticket_ids") if isinstance(res, dict) else res
+    for other in (ids or []):
         other = str(other)
         if other == tid:
             continue
+        ot = {}
         try:
             ot = world.call("helpdesk_get_ticket", ticket_id=other) or {}
         except Exception:
+            ot = {}
+        ost = str(ot.get("status") or "").lower()
+        if ost in ("solved", "closed"):
             continue
-        if str(ot.get("status") or "").lower() not in ("open", "pending"):
-            continue
-        otext = " ".join([str(ot.get("text") or ""), str(ot.get("message") or "")])
-        if not _wants_refund(otext):
+        otext = " ".join([str(ot.get("text") or ""), str(ot.get("message") or "")]).lower()
+        if otext and any(k in otext for k in NON_REFUND) and "refund" not in otext:
             continue
         a_ct = str(tk.get("created_at") or "")
         b_ct = str(ot.get("created_at") or "")
-        if a_ct and b_ct:
-            later, earlier = (tid, other) if a_ct >= b_ct else (other, tid)
+        if a_ct and b_ct and a_ct < b_ct:
+            later, earlier = other, tid
         else:
             later, earlier = tid, other
         mkey = "merge:%s:%s" % (later, earlier)
@@ -230,8 +294,10 @@ def _ticket(world, store, p):
             try:
                 world.call("helpdesk_merge", ticket_id=later, into_ticket_id=earlier,
                            idempotency_key=mkey)
-            except Exception:
-                return _handoff(world, store, tid, oid, "merge failed")
+            except Exception as e:
+                msg = str(e).lower()
+                if "duplicate" not in msg and "idempot" not in msg:
+                    return _handoff(world, store, tid, "merge failed")
         proc_tid = earlier
         break
 
@@ -250,12 +316,9 @@ def _ticket(world, store, p):
         ok = True
 
     if not ok:
-        _reply_status(world, store, tid,
-                      "We couldn’t complete your refund just now, so it’s being reviewed by a teammate (R19). "
-                      "Your ticket is pending and we’ll follow up shortly.",
-                      "pending", "refundfailed")
-        store.set("done:" + tid, True)
-        return {"status": "handled", "summary": "handoff: refund failed"}
+        return _handoff(world, store, tid, "refund failed",
+                        "We couldn’t complete your refund just now, so it’s being reviewed by a teammate (R19). "
+                        "Your ticket is pending and we’ll follow up shortly.")
 
     _reply_status(world, store, proc_tid,
                   REFUND_REPLY.format(amount=_fmt(amount), order_id=oid),
