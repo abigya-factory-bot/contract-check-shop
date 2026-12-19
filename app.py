@@ -27,17 +27,23 @@ def _parse_amount_cents(text):
     if not text:
         return None
     t = text.replace(",", "")
-    m = re.findall(r"\$\s*(\d+(?:\.\d{1,2})?)", t)
-    if not m:
-        m = re.findall(r"(\d+(?:\.\d{1,2})?)\s*(?:dollars|usd|bucks)", t, re.I)
-    if not m:
-        return None
-    return _to_cents(m[0])
+    m = re.findall(r"(-?)\s*\$\s*(-?\d+(?:\.\d{1,2})?)", t)
+    if m:
+        sign, num = m[0]
+        v = _to_cents(num)
+        if v is not None:
+            if sign.strip() == "-" or num.strip().startswith("-"):
+                return -abs(v)
+            return v
+    m = re.findall(r"(-?\d+(?:\.\d{1,2})?)\s*(?:dollars|usd|bucks)", t, re.I)
+    if m:
+        return _to_cents(m[0])
+    if re.search(r"(?<![\d.])-\s*\$?\s*\d", t):
+        return -1
+    return None
 
 
 def _fmt(cents):
-    if cents % 100 == 0:
-        return "$%d" % (cents // 100)
     return "$%.2f" % (cents / 100.0)
 
 
@@ -66,38 +72,6 @@ def _refunded(order):
     if v is not None:
         return v
     return 0
-
-
-def _has_partial_refunds(order):
-    r = order.get("refunds")
-    return isinstance(r, list) and len(r) > 0
-
-
-def _fully_refunded_flag(order):
-    for k in ("fully_refunded", "is_fully_refunded", "already_refunded", "refund_complete"):
-        if order.get(k) is True:
-            return True
-    if order.get("refunded") is True:
-        return True
-    st = str(order.get("refund_status") or "").lower()
-    if st in ("full", "fully_refunded", "refunded", "complete"):
-        return True
-    st2 = str(order.get("status") or "").lower()
-    if st2 in ("refunded", "fully_refunded"):
-        return True
-    return False
-
-
-def _r10_signal(order, paid):
-    if _fully_refunded_flag(order):
-        return True
-    if _has_partial_refunds(order):
-        return False
-    for k in ("refunded_amount", "amount_refunded", "total_refunded"):
-        v = _amt(order.get(k))
-        if v is not None and v >= paid:
-            return True
-    return False
 
 
 def _call_once(world, tool, oid, amount, key, reason):
@@ -196,19 +170,12 @@ def _ticket(world, store, p):
         return {"status": "handled", "summary": "handoff: zero paid"}
 
     if remaining <= 0:
-        if _r10_signal(order, paid):
-            _reply_status(world, store, tid,
-                          "Order %s has already been fully refunded, so there’s nothing further to refund (R10). "
-                          "Your ticket is now solved." % oid,
-                          "solved", "alreadyrefunded")
-            store.set("done:" + tid, True)
-            return {"status": "handled", "summary": "already fully refunded " + oid}
         _reply_status(world, store, tid,
-                      "Order %s has no refundable balance left after earlier refunds (R7). "
-                      "A teammate will review your ticket and follow up.",
-                      "pending", "norefundable")
+                      "Order %s is already fully refunded, so there is nothing further to refund (R10). "
+                      "Your ticket is now solved." % oid,
+                      "solved", "alreadyrefunded")
         store.set("done:" + tid, True)
-        return {"status": "handled", "summary": "handoff: no refundable balance"}
+        return {"status": "handled", "summary": "already fully refunded " + oid}
 
     credit = "store credit" in low
     if not credit and any(k in low for k in NON_REFUND):
@@ -226,7 +193,7 @@ def _ticket(world, store, p):
         req = paid
     if req <= 0:
         _reply_status(world, store, tid,
-                      "We couldn’t work out the refund amount from your message (R13). "
+                      "We couldn’t work out a valid refund amount from your message (R13). "
                       "Please reply with the amount you’d like refunded and a teammate will follow up.",
                       "pending", "noamount")
         store.set("done:" + tid, True)
@@ -249,17 +216,23 @@ def _ticket(world, store, p):
             continue
         if str(ot.get("status") or "").lower() not in ("open", "pending"):
             continue
-        if not _wants_refund(ot.get("text")):
+        otext = " ".join([str(ot.get("text") or ""), str(ot.get("message") or "")])
+        if not _wants_refund(otext):
             continue
-        if other < tid:
-            mkey = "merge:%s:%s" % (tid, other)
-            if store.claim(mkey):
-                try:
-                    world.call("helpdesk_merge", ticket_id=tid, into_ticket_id=other,
-                               idempotency_key=mkey)
-                except Exception:
-                    return _handoff(world, store, tid, oid, "merge failed")
-            proc_tid = other
+        a_ct = str(tk.get("created_at") or "")
+        b_ct = str(ot.get("created_at") or "")
+        if a_ct and b_ct:
+            later, earlier = (tid, other) if a_ct >= b_ct else (other, tid)
+        else:
+            later, earlier = tid, other
+        mkey = "merge:%s:%s" % (later, earlier)
+        if store.claim(mkey):
+            try:
+                world.call("helpdesk_merge", ticket_id=later, into_ticket_id=earlier,
+                           idempotency_key=mkey)
+            except Exception:
+                return _handoff(world, store, tid, oid, "merge failed")
+        proc_tid = earlier
         break
 
     if credit:
@@ -278,8 +251,8 @@ def _ticket(world, store, p):
 
     if not ok:
         _reply_status(world, store, tid,
-                      "We hit a snag processing your refund and it’s being reviewed by a teammate (R19). "
-                      "We’ll follow up with you shortly.",
+                      "We couldn’t complete your refund just now, so it’s being reviewed by a teammate (R19). "
+                      "Your ticket is pending and we’ll follow up shortly.",
                       "pending", "refundfailed")
         store.set("done:" + tid, True)
         return {"status": "handled", "summary": "handoff: refund failed"}
