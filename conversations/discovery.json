@@ -3,84 +3,203 @@
   "round": 1,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "How should the refund amount be determined if a ticket asks for more than the original payment total from payments_get?",
+  "question": "For a ticket asking for a refund, how do you calculate the exact amount: full order total, the amount stated in the ticket, or something else? What if the ticket asks for more than the order total?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 1,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "What specific text template should helpdesk_reply use when informing the customer about their processed refund?",
+  "question": "When should we issue a credit instead of a refund? Are there specific products, subscription types, or customer situations that require credit rather than money back?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 1,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "Should payments_refund handle partial refunds if a ticket only asks to refund a portion of the order?",
+  "question": "What dollar amount requires approval before issuing a refund or credit? Who approves it, and what channel or approval ID should we use? What if approval is denied?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 1,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "What status should helpdesk_set_status apply to the ticket after the refund and reply are successfully sent?",
+  "question": "If a ticket requests a refund but the order was already refunded, what should we do? How do we detect duplicates, and what reply should the customer get?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 1,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "How should duplicate or already-refunded tickets be handled to prevent issuing multiple refunds for the same order?",
+  "question": "What exact wording should we use in the helpdesk reply to tell the customer about their refund or credit? Are there required phrases, disclaimers, or timelines to include?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 1,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "Is there a specific reason string required when calling payments_refund?",
+  "question": "Are there any cutoff times or scheduled jobs for processing refunds, such as a maximum number of days after purchase, or a daily batch? What about subscription cancellations?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 2,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "When a ticket requests a refund, should we use payments_refund for the exact amount specified or verify against payments_get first?",
+  "question": "What refund amount triggers a teamchat_request_approval, and who is the approver?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 2,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "If the ticket asks for a refund amount that exceeds the original payment found via payments_get, how should the system handle the discrepancy?",
+  "question": "When should we use payments_issue_credit instead of payments_refund for a ticket?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 2,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "What exact wording should be sent to the customer via helpdesk_reply after successfully issuing a refund?",
+  "question": "Can a ticket ask for a partial refund, and how do we calculate the exact amount?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 2,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "Is there a specific idempotency_key convention we must use for helpdesk_reply and payments_refund to prevent duplicate actions?",
+  "question": "If two open tickets request refunds for the same order, should we helpdesk_merge them or process separately?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 2,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "How should our app handle tickets where the customer asks for a refund but the corresponding order_id cannot be found?",
+  "question": "If payments_get shows the order already fully refunded, what reply and status should the ticket get?",
+  "answer": "At 09:00: The test shop gets a handful of orders a day."
+ },
+ {
+  "round": 2,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "If payments_get returns no order for the ticket, what should the app do next?",
+  "answer": "At 09:00: The test shop gets a handful of orders a day."
+ },
+ {
+  "round": 2,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "What exact wording should helpdesk_reply send to the customer after a refund is issued?",
   "answer": "Refund what the customer asks for, up to what they paid."
  },
  {
   "round": 2,
   "persona": "sam",
   "role": "shop-owner",
-  "question": "Do refund requests above a certain monetary limit require teamchat_request_approval from you before calling payments_refund?",
+  "question": "After a refund, should the ticket status be set to solved or closed, and does it depend on amount?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 2,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "How should the app handle a duplicate refund request with the same idempotency_key?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 2,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "Is there a maximum refund amount per ticket or per customer that we must not exceed?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 2,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "Are there product types (e.g., subscriptions, gift cards) that are non-refundable via payments_refund?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 2,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "Are refunds issued immediately or batched on a schedule, and what triggers the batch?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 3,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "When a ticket asks for a refund, how should the app determine the amount\u2014full order total, last payment, item price, minus shipping/tax/restocking\u2014and is the order total a hard cap?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 3,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "What dollar threshold requires teamchat_request_approval before issuing a refund or credit, and who must approve it?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 3,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "What cutoff window applies to refund requests\u2014days from purchase, delivery, or ticket creation\u2014and is the boundary included or excluded?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 3,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "How should the app interpret vague ticket requests like \u201crefund please\u201d\u2014full order, last payment, specific item, or ask the customer?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 3,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "How should duplicate refund requests across multiple tickets for the same order be detected and prevented, and what idempotency_key format should be used?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 3,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "After a refund or credit is issued, what helpdesk status should the ticket be set to\u2014open, pending, solved, or closed\u2014and when?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 3,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "What exact reply wording should be sent to the customer after a refund or credit, including amount, payment method, timeline, and next steps?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 3,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "If payments_refund or payments_issue_credit fails, what should the app do\u2014retry, escalate, reply, set status, or leave the ticket open?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 3,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "Are subscriptions, shipping fees, taxes, tips, or gift cards refundable, and which line items are excluded from refunds or credits?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 3,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "When a ticket asks for a replacement, discount, return label, or other non-refund remedy, should the app hand off to a human, and to whom?",
+  "answer": "Refund what the customer asks for, up to what they paid."
+ },
+ {
+  "round": 3,
+  "persona": "sam",
+  "role": "shop-owner",
+  "question": "What scheduled job, if any, should process pending refund tickets, and what time and timezone cutoff applies for daily or weekly runs?",
   "answer": "Refund what the customer asks for, up to what they paid."
  }
 ]
