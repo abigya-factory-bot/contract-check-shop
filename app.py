@@ -3,21 +3,11 @@ import re
 REFUND_REPLY = ("We’ve refunded {amount} to your original payment method for order {order_id}. "
                 "Please allow 5–10 business days for it to appear. Your ticket is now solved.")
 
-CREDIT_REPLY = ("We’ve issued {amount} in store credit for order {order_id}. "
-                "Your ticket is now solved.")
-
 NON_REFUND = ("replacement", "replace", "exchange", "return label", "discount",
               "coupon", "warranty", "repair")
 
 SKIP_REFUND_KEYS = ("id", "count", "status", "policy", "reason", "method", "currency",
                     "date", "time", "type", "note", "code", "url", "link", "at")
-
-
-def _money(cents):
-    try:
-        return "$%.2f" % (int(cents) / 100.0)
-    except Exception:
-        return str(cents)
 
 
 def _amt(v):
@@ -164,8 +154,8 @@ def _post_approvals(world, store, tid, oid, amount, refund_key):
     pkey = "refund-post:%s:%s:%d" % (tid, oid, amount)
     if not store.claim("fx:" + pkey):
         return True
-    text = ("Refund issued: ticket_id=%s order_id=%s amount=%s idempotency_key=%s"
-            % (tid, oid, _money(amount), refund_key))
+    text = ("Refund issued: ticket_id=%s order_id=%s amount=%d idempotency_key=%s"
+            % (tid, oid, amount, refund_key))
     for attempt in (0, 1):
         try:
             res = world.call("teamchat_post", channel="approvals", text=text,
@@ -226,8 +216,7 @@ def _looks_refundish(txt):
 
 
 def _merge_dup(world, store, tid, tk, oid):
-    """R14: if another open ticket exists for the same order, merge the later
-    ticket into the earlier one and process once."""
+    """R14: find an earlier open ticket on the same order and merge into it."""
     try:
         res = world.call("helpdesk_search", query=oid) or {}
     except Exception:
@@ -245,21 +234,25 @@ def _merge_dup(world, store, tid, tk, oid):
         ost = str(ot.get("status") or "").lower()
         if ost in ("solved", "closed"):
             continue
+        otext = " ".join([str(ot.get("text") or ""), str(ot.get("message") or "")])
+        if otext and not _looks_refundish(otext):
+            continue
         cands.append((other, ot))
     if not cands:
         return tid
-    other, ot = cands[0]
+    best = cands[0]
     for c in cands[1:]:
         a = str(c[1].get("created_at") or "")
-        b = str(ot.get("created_at") or "")
+        b = str(best[1].get("created_at") or "")
         if a and b and a < b:
-            other, ot = c
+            best = c
+    other, ot = best
     a_ct = str(tk.get("created_at") or "")
     b_ct = str(ot.get("created_at") or "")
-    if a_ct and b_ct and a_ct < b_ct:
-        earlier, later = tid, other
-    else:
+    if a_ct and b_ct and a_ct > b_ct:
         earlier, later = other, tid
+    else:
+        earlier, later = tid, other
     mkey = "merge:%s:%s" % (later, earlier)
     if store.claim(mkey):
         try:
@@ -367,21 +360,16 @@ def _ticket(world, store, p):
     if not credit:
         post_ok = _post_approvals(world, store, proc_tid, oid, amount, key)
 
-    if credit:
-        _reply_status(world, store, proc_tid,
-                      CREDIT_REPLY.format(amount=_money(amount), order_id=oid),
-                      "solved", "credited")
-    else:
-        _reply_status(world, store, proc_tid,
-                      REFUND_REPLY.format(amount=_money(amount), order_id=oid),
-                      "solved", "refunded")
+    _reply_status(world, store, proc_tid,
+                  REFUND_REPLY.format(amount=amount, order_id=oid),
+                  "solved", "refunded")
 
     if not post_ok:
         _ask(world, store, proc_tid, "approvals post failed")
 
     store.set("done:" + tid, True)
     store.set("done:" + proc_tid, True)
-    return {"status": "handled", "summary": "refunded %s on %s" % (_money(amount), oid)}
+    return {"status": "handled", "summary": "refunded %d on %s" % (amount, oid)}
 
 
 def handle(delivery, world, store):
