@@ -1,18 +1,19 @@
 {
  "product": "Ticket Refund Agent",
- "summary": "An app that listens for ticket.created events, reads each ticket's refund request, looks up the order, refunds the requested amount capped at what the customer actually paid, replies to the customer with the refund details, and sets the ticket to solved. It prevents duplicate refunds with order checks and deterministic idempotency keys, and hands off ambiguous, non-refund, missing-order, or failed-payment cases to a human.",
+ "summary": "An app that listens for ticket.created events, reads each ticket's refund request, looks up the order, refunds the requested amount capped at what the customer actually paid, replies to the customer with the refund details, sets the ticket to solved, and posts every successful refund to #approvals. It prevents duplicate refunds with order checks and deterministic idempotency keys, and hands off ambiguous, non-refund, missing-order, or failed-payment cases to a human.",
  "success_measures": [
   "Refund amount never exceeds the order's paid amount minus prior refunds.",
   "Every processed ticket receives a customer reply with amount, method, timeline, and next step.",
   "Successful refunds set the ticket to solved.",
   "Duplicate refunds are prevented by idempotency keys and order-level duplicate checks.",
-  "Failures and ambiguous cases are escalated and left pending."
+  "Failures and ambiguous cases are escalated and left pending.",
+  "Every successful refund is posted to #approvals."
  ],
  "delivery_kinds": [
   {
    "kind": "ticket.created",
    "payload": "ticket_id, order_id, customer_id, message, requested_amount (optional)",
-   "behaviour": "Fetch the ticket and order, parse the requested refund amount, cap it at paid minus prior refunds, issue payments_refund, reply to the customer, set status solved, and handle duplicates or failures."
+   "behaviour": "Fetch the ticket and order, parse the requested refund amount, cap it at paid minus prior refunds, issue payments_refund, post the refund to #approvals, reply to the customer, set status solved, and handle duplicates or failures."
   }
  ],
  "rules": [
@@ -197,13 +198,34 @@
    "source": "default",
    "default": true,
    "reason": "Zero-payment handling was unanswered."
+  },
+  {
+   "id": "R27",
+   "text": "After a successful payments_refund (including a duplicate idempotency_key result treated as success under R16), post a message to #approvals with ticket_id, order_id, amount, and refund idempotency_key using teamchat_post with deterministic idempotency_key refund-post:{ticket_id}:{order_id}:{amount}.",
+   "source": "brief",
+   "default": false,
+   "reason": "Change order requires posting every refund in #approvals too."
+  },
+  {
+   "id": "R28",
+   "text": "If teamchat_post to #approvals fails, retry once with the same idempotency_key; if it still fails, continue with the customer reply and ticket status, and hand off to a human for the missing #approvals post.",
+   "source": "default",
+   "default": true,
+   "reason": "No failure handling was specified for the new #approvals post."
+  },
+  {
+   "id": "R29",
+   "text": "Only payments_refund refunds are posted to #approvals; payments_issue_credit credits are not posted to #approvals.",
+   "source": "default",
+   "default": true,
+   "reason": "Change order specifies refunds, not credits."
   }
  ],
  "approvals": {
   "limit": null,
   "channel": null,
   "boundary": "above",
-  "notes": "No approval threshold, approver, or channel was provided. Default: no approval required for refunds up to the paid amount. If a threshold is later configured, request approval before issuing."
+  "notes": "No approval threshold, approver, or channel was provided. Default: no approval required for refunds up to the paid amount. However, every successful refund must be posted to #approvals using teamchat_post; this is a notification, not an approval request."
  },
  "hand_off_to_person": [
   "ticket asks for replacement, discount, return label, or other non-refund remedy",
@@ -212,7 +234,8 @@
   "requested amount cannot be determined",
   "payments_refund fails after one retry",
   "order paid amount is zero",
-  "helpdesk_merge fails for duplicate tickets"
+  "helpdesk_merge fails for duplicate tickets",
+  "teamchat_post to #approvals fails after one retry"
  ],
  "reply_style": "Friendly, concise, 2\u20134 sentences; include refunded amount, original payment method, 5\u201310 business-day timeline, order ID, and next step; no signature required.",
  "systems_notes": [
@@ -220,7 +243,9 @@
   "The test shop receives a handful of orders a day; no batch schedule was specified.",
   "payments_get is the source of truth for paid amount and prior refunds.",
   "Use the same idempotency_key on retry.",
-  "If payments_refund returns a duplicate idempotency result, treat it as success."
+  "If payments_refund returns a duplicate idempotency result, treat it as success.",
+  "Post every successful refund to #approvals using teamchat_post with idempotency_key refund-post:{ticket_id}:{order_id}:{amount}.",
+  "If teamchat_post fails, retry once with the same idempotency_key."
  ],
  "scheduled_jobs": [
   "none: process immediately on ticket.created; no daily or weekly batch was specified."
@@ -249,6 +274,10 @@
   {
    "decision": "Set ticket to solved after successful refund",
    "reason": "No post-refund status was provided."
+  },
+  {
+   "decision": "Post every successful refund to #approvals",
+   "reason": "Change order requires posting every refund in #approvals too."
   }
  ],
  "defaults_to_confirm": [
@@ -272,7 +301,9 @@
   "R23",
   "R24",
   "R25",
-  "R26"
+  "R26",
+  "R28",
+  "R29"
  ],
  "superseded_rules": []
 }
